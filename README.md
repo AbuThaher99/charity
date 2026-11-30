@@ -14,7 +14,7 @@ npm run build      # production build in dist/
 
 1. In the Firebase console: enable **Authentication → Email/Password** and create a **Firestore** database.
 2. Deploy rules + indexes: `npm run deploy:firestore` (or `npm run deploy:indexes` / `npm run deploy:rules`).
-3. Open the app. It asks for the Firebase web config (Settings page). Paste the `firebaseConfig` object and save.
+3. Provide the Firebase web config through environment variables (never in code): copy `.env.example` to `.env` for local dev, and add the same `VITE_FIREBASE_*` variables in Vercel → Project → Settings → Environment Variables, then redeploy. Every device then connects automatically.
 4. The first sign-in screen creates the **first admin** account. Only one bootstrap is allowed (enforced by rules).
 5. The admin adds members on the **Users** page. Use **Settings → Copy setup link** to configure members' phones in one tap.
 
