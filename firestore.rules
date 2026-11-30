@@ -1,0 +1,82 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function me() { return get(userPath(request.auth.uid)).data; }
+    function isActive() { return signedIn() && exists(userPath(request.auth.uid)) && me().active == true; }
+    function isAdmin() { return isActive() && me().role == 'admin'; }
+    function validCurrency(c) { return c in ['USD', 'ILS', 'JOD']; }
+    function nonEmptyString(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+
+    // First-run marker. Existence means the first admin was created.
+    match /meta/setup {
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.adminUid == request.auth.uid
+        && getAfter(userPath(request.auth.uid)).data.role == 'admin';
+      allow update, delete: if false;
+    }
+
+    match /users/{uid} {
+      function validUser(d) {
+        return nonEmptyString(d.name, 100)
+          && d.nameLower is string
+          && d.email is string
+          && d.keywords is list
+          && d.role in ['admin', 'member']
+          && d.active is bool;
+      }
+
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+
+      allow create: if validUser(request.resource.data) && (
+        isAdmin()
+        // Bootstrap: the very first admin creates their own profile together with meta/setup
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.role == 'admin'
+            && request.resource.data.active == true
+            && !exists(/databases/$(database)/documents/meta/setup)
+            && getAfter(/databases/$(database)/documents/meta/setup).data.adminUid == uid)
+      );
+
+      allow update: if isAdmin()
+        && validUser(request.resource.data)
+        && request.resource.data.email == resource.data.email;
+
+      allow delete: if false; // deactivate instead
+    }
+
+    match /persons/{personId} {
+      function validPerson(d) {
+        return nonEmptyString(d.name, 150)
+          && d.nameLower is string
+          && d.keywords is list && d.keywords.size() <= 300
+          && validCurrency(d.defaultCurrency)
+          && d.idNumber == personId;
+      }
+      allow read: if isActive();
+      allow create: if isActive() && validPerson(request.resource.data);
+      allow update: if isActive() && validPerson(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /records/{recordId} {
+      function validRecord(d) {
+        return d.personId is string
+          && exists(/databases/$(database)/documents/persons/$(d.personId))
+          && d.personName is string
+          && (d.amount is int || d.amount is float) && d.amount > 0
+          && validCurrency(d.currency)
+          && d.date is timestamp;
+      }
+      allow read: if isActive();
+      allow create: if isActive() && validRecord(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isActive() && validRecord(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if isAdmin();
+    }
+  }
+}
