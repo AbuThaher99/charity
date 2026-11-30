@@ -32,7 +32,8 @@ export default function App() {
   if (!user || !profile) {
     return (
       <Routes>
-        <Route path="/setup" element={<Settings standalone />} />
+        {/* Credentials are already set: the setup page is never shown here */}
+        <Route path="/setup" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Login />} />
       </Routes>
     );

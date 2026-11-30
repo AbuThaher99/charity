@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { doc, getDoc } from 'firebase/firestore';
 import {
   CONFIG_FIELDS, activeConfig, clearConfig, decodeSetupParam, encodeSetupLink, getLocalConfig,
@@ -18,7 +18,7 @@ function withTimeout(promise, ms) {
   ]);
 }
 
-export default function Settings({ standalone = false }) {
+export default function Settings({ standalone = false, onBack }) {
   const toast = useToast();
   const { t } = useI18n();
   const [params] = useSearchParams();
@@ -177,7 +177,9 @@ export default function Settings({ standalone = false }) {
         <div className="mb-6 flex items-center justify-between gap-2">
           <Brand />
           <div className="flex items-center gap-3">
-            {isConfigured && <Link to="/" className="text-sm text-brand-700 hover:underline">{t('set.back')}</Link>}
+            {isConfigured && onBack && (
+              <button type="button" onClick={onBack} className="text-sm text-brand-700 hover:underline">{t('set.back')}</button>
+            )}
             <LanguageSwitch className="bg-white" />
           </div>
         </div>

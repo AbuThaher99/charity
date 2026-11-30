@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { doc, getDoc } from 'firebase/firestore';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { useAuth } from '../context/AuthContext';
@@ -8,6 +7,9 @@ import { AppError, friendlyError } from '../lib/utils';
 import { LanguageSwitch, useI18n } from '../lib/i18n';
 import { Button, Card, ErrorBox, Field, Input, Spinner } from '../components/ui';
 import { Brand } from '../components/Layout';
+import Settings from './Settings';
+
+const BROKEN_CONFIG_CODES = ['auth/invalid-api-key', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.'];
 import { useToast } from '../components/Toast';
 
 export default function Login() {
@@ -19,6 +21,7 @@ export default function Login() {
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [fixing, setFixing] = useState(false);
 
   useEffect(() => {
     getDoc(doc(db, 'meta', 'setup'))
@@ -60,6 +63,10 @@ export default function Login() {
       setError(err);
     }
   }
+
+  // Recovery only: the saved credentials are set but do not work on this device
+  const brokenConfig = !!checkError || BROKEN_CONFIG_CODES.includes(error?.code);
+  if (fixing && brokenConfig) return <Settings standalone onBack={() => setFixing(false)} />;
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-brand-50 to-slate-50 px-4 py-10">
@@ -105,8 +112,15 @@ export default function Login() {
         )}
       </Card>
       <p className="mt-6 text-center text-xs text-slate-500">
-        {t('login.project')} <b dir="ltr">{activeConfig?.projectId}</b> ·{' '}
-        <Link to="/setup" className="text-brand-700 hover:underline">{t('login.changeConn')}</Link>
+        {t('login.project')} <b dir="ltr">{activeConfig?.projectId}</b>
+        {brokenConfig && (
+          <>
+            {' · '}
+            <button type="button" onClick={() => setFixing(true)} className="text-brand-700 hover:underline">
+              {t('login.changeConn')}
+            </button>
+          </>
+        )}
       </p>
     </div>
   );
