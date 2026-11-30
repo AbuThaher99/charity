@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Timestamp, addDoc, collection, count, deleteDoc, doc, getAggregateFromServer, getDoc, orderBy, query,
+  Timestamp, addDoc, collection, count, deleteDoc, doc, getAggregateFromServer, getDoc, getDocs, orderBy, query,
   serverTimestamp, sum, updateDoc, where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -49,20 +49,49 @@ export default function Records() {
     pageSize,
   );
 
-  // Totals per currency for the current filters (server-side aggregation)
+  // Totals per currency for the current filters
   const [totals, setTotals] = useState(null);
+  const [totalsError, setTotalsError] = useState(null);
   useEffect(() => {
     let cancelled = false;
     setTotals(null);
-    const base = buildFilters(filters);
-    const codes = currency ? [currency] : CURRENCIES.map((c) => c.code);
-    Promise.all(codes.map((code) => {
-      const parts = currency ? base : [...base, where('currency', '==', code)];
+    setTotalsError(null);
+    // For a specific person, always show all three currencies (ignore the currency filter)
+    const allCurrencies = !!person || !currency;
+    const base = buildFilters(person ? { ...filters, currency: '' } : filters);
+    const codes = allCurrencies ? CURRENCIES.map((c) => c.code) : [currency];
+
+    // 1) Fast path: server-side aggregation (sum + count per currency)
+    const viaAggregation = () => Promise.all(codes.map((code) => {
+      const parts = allCurrencies ? [...base, where('currency', '==', code)] : base;
       return getAggregateFromServer(query(collection(db, 'records'), ...parts), { total: sum('amount'), n: count() })
         .then((r) => ({ code, total: r.data().total || 0, n: r.data().n }));
-    }))
+    }));
+
+    // 2) Fallback: read the matching records and add them up here
+    const viaDocuments = async () => {
+      const snap = await getDocs(query(collection(db, 'records'), ...base));
+      const acc = Object.fromEntries(codes.map((c) => [c, { code: c, total: 0, n: 0 }]));
+      snap.forEach((d) => {
+        const r = d.data();
+        if (acc[r.currency]) {
+          acc[r.currency].total += Number(r.amount) || 0;
+          acc[r.currency].n += 1;
+        }
+      });
+      return codes.map((c) => ({ ...acc[c], total: Math.round(acc[c].total * 1000) / 1000 }));
+    };
+
+    viaAggregation()
+      .catch((e) => {
+        console.warn('Aggregation failed, summing records instead:', e);
+        return viaDocuments();
+      })
       .then((r) => !cancelled && setTotals(r))
-      .catch(() => !cancelled && setTotals([]));
+      .catch((e) => {
+        console.error('Totals failed:', e);
+        if (!cancelled) { setTotals([]); setTotalsError(e); }
+      });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterKey, totalsTick]);
@@ -211,7 +240,9 @@ export default function Records() {
 
       {/* Totals */}
       <div className="mb-4">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('rec.totals')}</p>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          {person ? t('rec.totalsFor', { name: person.name }) : t('rec.totals')}
+        </p>
         <div className="grid grid-cols-3 gap-2">
           {totals === null ? (
             <Card className="col-span-3 flex justify-center p-4 text-brand-700"><Spinner className="h-5 w-5" /></Card>
@@ -227,6 +258,7 @@ export default function Records() {
             </Card>
           ))}
         </div>
+        {totalsError && <div className="mt-2"><ErrorBox error={totalsError} /></div>}
       </div>
 
       <ErrorBox error={p.error} />
